@@ -110,12 +110,13 @@ func (d *downloadStub) received() []string {
 	return append([]string(nil), d.traceIDs...)
 }
 
-func requestContext(t *testing.T, id string) (context.Context, *logtest.Recorder) {
+// requestContext is the context echomw hands a handler for trace id t-1.
+func requestContext(t *testing.T) (context.Context, *logtest.Recorder) {
 	t.Helper()
 
 	logger, rec := logtest.Capture(t)
 
-	return logging.With(traceid.With(context.Background(), id), logger), rec
+	return logging.With(traceid.With(context.Background(), "t-1"), logger), rec
 }
 
 func waitFor(t *testing.T, cond func() bool) {
@@ -140,7 +141,7 @@ func TestPrefetchLinesCarryTheTraceID(t *testing.T) {
 	c := &fakeCache{item: &cache.CacheItem{CreatedAt: time.Now().Add(-ttl + time.Minute), Checksum: "old", Data: []byte("{}")}}
 	svc := NewService(&fakePOEditor{url: url}, c, 30*time.Minute)
 
-	ctx, rec := requestContext(t, "t-1")
+	ctx, rec := requestContext(t)
 
 	if _, err := svc.GetTranslation(ctx, 42, "en", "json"); err != nil {
 		t.Fatalf("GetTranslation: %v", err)
@@ -170,7 +171,7 @@ func TestDownloadSendsNoTraceID(t *testing.T) {
 	stub, url := newDownloadStub(t)
 	svc := NewService(&fakePOEditor{url: url}, &fakeCache{}, 30*time.Minute)
 
-	ctx, _ := requestContext(t, "t-1")
+	ctx, _ := requestContext(t)
 
 	if _, err := svc.GetTranslation(ctx, 42, "en", "json"); err != nil {
 		t.Fatalf("GetTranslation: %v", err)
@@ -190,7 +191,7 @@ func TestFailedPrefetchIsAWarning(t *testing.T) {
 	c := &fakeCache{item: &cache.CacheItem{CreatedAt: time.Now().Add(-ttl + time.Minute), Checksum: "old", Data: []byte("{}")}}
 	svc := NewService(&fakePOEditor{err: errPOEditor}, c, 30*time.Minute)
 
-	ctx, rec := requestContext(t, "t-1")
+	ctx, rec := requestContext(t)
 
 	trans, err := svc.GetTranslation(ctx, 42, "en", "json")
 	if err != nil {
@@ -219,7 +220,7 @@ func TestDownloadErrorHidesTheExportURL(t *testing.T) {
 	exportURL := closed.URL + url[strings.Index(url, "/export/"):]
 	svc := NewService(&fakePOEditor{url: exportURL}, &fakeCache{}, 30*time.Minute)
 
-	ctx, _ := requestContext(t, "t-1")
+	ctx, _ := requestContext(t)
 
 	_, err := svc.GetTranslation(ctx, 42, "en", "json")
 	if err == nil {
