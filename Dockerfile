@@ -1,7 +1,7 @@
 ############################
 # STEP 1 build base
 ############################
-FROM golang:1.26-alpine3.23 as build-base
+FROM golang:1.27.5-alpine3.24 as build-base
 RUN apk add --update --no-cache git ca-certificates build-base
 WORKDIR /build
 COPY go.mod .
@@ -11,7 +11,7 @@ RUN go mod download -x
 ############################
 # STEP 2 image base
 ############################
-FROM alpine:3.23 as image-base
+FROM alpine:3.24 as image-base
 WORKDIR /app
 COPY --from=build-base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 ENTRYPOINT ["/app/parrot", "serve"]

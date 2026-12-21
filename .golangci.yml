@@ -84,6 +84,8 @@ formatters:
       extra-rules: true
     golines:
       max-len: 150
+      # tagalign (strict) owns struct tag layout; golines' own tag alignment fights it.
+      reformat-tags: false
 
 issues:
   fix: true
