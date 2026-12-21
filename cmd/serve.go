@@ -82,7 +82,7 @@ by caching exports from poeditor`,
 
 		cli := poedit.NewClient(viper.GetString(confAPIToken), http.DefaultClient)
 
-		svc := project.NewService(cli, cacheInstance, viper.GetDuration(confCacheRenewalThreshold), logger)
+		svc := project.NewService(cli, cacheInstance, viper.GetDuration(confCacheRenewalThreshold))
 
 		server, err := rest.NewServer(logger, svc, viper.GetBool(confPrometheusEnabled))
 		if err != nil {

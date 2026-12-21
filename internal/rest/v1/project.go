@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/UNIwise/go-logging/logging"
 	"github.com/labstack/echo/v4"
 	"github.com/uniwise/parrot/pkg/poedit"
 )
@@ -18,7 +19,9 @@ type getProjectLanguageRequest struct {
 	Format   string `                 query:"format" validate:"omitempty,oneof=po pot mo xls xlsx csv ini resw resx android_strings apple_strings xliff properties key_value_json json yml xlf xmb xtb arb rise_360_xliff"` //nolint:lll
 }
 
-func (h *Handlers) getProjectLanguage(ctx echo.Context, l *slog.Logger) error {
+func (h *Handlers) getProjectLanguage(ctx echo.Context) error {
+	l := logging.From(ctx.Request().Context())
+
 	req := new(getProjectLanguageRequest)
 	if err := ctx.Bind(req); err != nil {
 		l.Error("Error binding request", slog.Any("error", err))

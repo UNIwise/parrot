@@ -9,6 +9,7 @@ import (
 
 	gosundheit "github.com/AppsFlyer/go-sundheit"
 	"github.com/AppsFlyer/go-sundheit/checks"
+	"github.com/UNIwise/go-logging/logging"
 	"github.com/pkg/errors"
 	"github.com/uniwise/parrot/internal/cache"
 	"github.com/uniwise/parrot/pkg/poedit"
@@ -29,16 +30,14 @@ type Service interface {
 }
 
 type ServiceImpl struct {
-	Logger            *slog.Logger
 	Client            poedit.Client
 	Cache             cache.Cache
 	RenewalThreshold  time.Duration
 	PreFetchSemaphore *semaphore.Weighted
 }
 
-func NewService(cli poedit.Client, cache cache.Cache, renewalThreshold time.Duration, logger *slog.Logger) *ServiceImpl {
+func NewService(cli poedit.Client, cache cache.Cache, renewalThreshold time.Duration) *ServiceImpl {
 	return &ServiceImpl{
-		Logger:            logger,
 		Client:            cli,
 		Cache:             cache,
 		RenewalThreshold:  renewalThreshold,
@@ -56,6 +55,9 @@ func (s *ServiceImpl) GetTranslation(ctx context.Context, projectID int, languag
 		expiresAt := item.CreatedAt.Add(s.Cache.GetTTL())
 
 		if time.Until(expiresAt) < s.RenewalThreshold {
+			// The pre-fetch outlives the request, but its lines still belong to it.
+			l := logging.From(ctx)
+
 			go func() {
 				if !s.PreFetchSemaphore.TryAcquire(1) {
 					return
@@ -63,12 +65,12 @@ func (s *ServiceImpl) GetTranslation(ctx context.Context, projectID int, languag
 
 				defer s.PreFetchSemaphore.Release(1)
 
-				s.Logger.Debug("Pre-fetching language",
+				l.Debug("Pre-fetching language",
 					slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID))
 
 				_, _, err := s.fetchAndCacheTranslation(ctx, projectID, languageCode, format)
 				if err != nil {
-					s.Logger.Error("Failed to pre-fetch language",
+					l.Error("Failed to pre-fetch language",
 						slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID))
 				}
 			}()

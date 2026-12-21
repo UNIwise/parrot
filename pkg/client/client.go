@@ -5,11 +5,14 @@ package client
 import (
 	"context"
 	"net/http"
+	"net/http/cookiejar"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/UNIwise/go-logging/httpclient"
 	"github.com/pkg/errors"
+	"golang.org/x/net/publicsuffix"
 	"gopkg.in/resty.v1"
 )
 
@@ -31,9 +34,14 @@ type CachedClientImpl struct {
 }
 
 // NewCachedClient creates a new client that caches translations in memory.
+// Requests forward the trace id in their context as X-Trace-ID, since parrot
+// is a UNIwise service.
 func NewCachedClient(endpoint string, project int, ttl time.Duration) *CachedClientImpl {
+	// The cookie jar is what resty.New() sets up.
+	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List}) //nolint:errcheck // never fails
+
 	return &CachedClientImpl{
-		httpClient: resty.New().SetHostURL(endpoint),
+		httpClient: resty.NewWithClient(&http.Client{Jar: jar, Transport: httpclient.Transport(nil)}).SetHostURL(endpoint),
 		projectID:  project,
 		cache:      map[string]cacheItem{},
 		mutex:      &sync.Mutex{},

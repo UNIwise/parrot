@@ -1,8 +1,6 @@
 package v1
 
 import (
-	"log/slog"
-
 	"github.com/labstack/echo/v4"
 	eprom "github.com/paulfarver/echo-pack/middleware"
 	"github.com/pkg/errors"
@@ -13,14 +11,14 @@ type Handlers struct {
 	ProjectService project.Service
 }
 
-type HandlerFunction func(ctx echo.Context, l *slog.Logger) error
-
-func Register(e *echo.Echo, l *slog.Logger, projectService project.Service, enablePrometheus bool) error {
+// Register adds the v1 routes to g. Handlers log through logging.From with the
+// request context, which echomw sets up.
+func Register(g *echo.Group, projectService project.Service, enablePrometheus bool) error {
 	h := &Handlers{
 		ProjectService: projectService,
 	}
 
-	g := e.Group("/v1")
+	v1 := g.Group("/v1")
 
 	if enablePrometheus {
 		prom, err := eprom.Prometheus()
@@ -28,22 +26,10 @@ func Register(e *echo.Echo, l *slog.Logger, projectService project.Service, enab
 			return errors.Wrap(err, "failed to create prometheus middleware")
 		}
 
-		g.Use(prom)
+		v1.Use(prom)
 	}
 
-	g.GET("/project/:project/language/:language", wrap(h.getProjectLanguage, l))
+	v1.GET("/project/:project/language/:language", h.getProjectLanguage)
 
 	return nil
-}
-
-func wrap(fn HandlerFunction, logger *slog.Logger) echo.HandlerFunc {
-	return func(ctx echo.Context) error {
-		l := logger.With(
-			slog.String("method", ctx.Request().Method),
-			slog.String("path", ctx.Request().URL.Path),
-			slog.String("request_id", ctx.Response().Header().Get(echo.HeaderXRequestID)),
-		)
-
-		return fn(ctx, l)
-	}
 }

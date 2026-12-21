@@ -31,13 +31,18 @@ func NewServer(l *slog.Logger, projectService project.Service, enablePrometheus 
 	e.HidePort = true
 	e.Validator = NewValidator()
 
-	e.Use(middleware.Recover())
-	e.Use(middleware.RequestID())
-	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
+	gzip := middleware.GzipWithConfig(middleware.GzipConfig{
 		Level: gzipCompressionLevel,
-	}))
+	})
 
-	if err := v1.Register(e, l, projectService, enablePrometheus); err != nil {
+	// The API routes, and every unknown path, go through echomw. It must stay
+	// first: it recovers panics, so it wraps everything else, and every later
+	// log line takes its logger from the request context (logging.From). It
+	// takes Kong's X-Trace-ID and only makes one up, with a warning, when it is
+	// missing. It replaces Echo's Recover and RequestID middleware.
+	api := e.Group("", echomw.Middleware(l), gzip)
+
+	if err := v1.Register(api, projectService, enablePrometheus); err != nil {
 		return nil, err
 	}
 
@@ -47,7 +52,9 @@ func NewServer(l *slog.Logger, projectService project.Service, enablePrometheus 
 		return nil, errors.Wrap(err, "Failed to register healthchecks")
 	}
 
-	e.GET("/health", echo.WrapHandler(healthhttp.HandleHealthJSON(h)))
+	// Kubernetes calls /health directly, not through Kong, so it stays outside
+	// echomw: otherwise every probe would log a missing trace id warning.
+	e.GET("/health", echo.WrapHandler(healthhttp.HandleHealthJSON(h)), middleware.Recover(), gzip)
 
 	return &Server{
 		Echo: e,
