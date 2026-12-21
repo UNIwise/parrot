@@ -22,11 +22,12 @@ func Start(path string, port int, l *slog.Logger) error {
 // output go to l instead of the standard logger.
 func NewServer(path string, port int, l *slog.Logger) *http.Server {
 	mux := http.NewServeMux()
-	// The same handler promhttp.Handler() builds, with its error log on l.
+	// The same handler promhttp.Handler() builds, with its error log on l. Its
+	// errors (a gathering problem, a scraper that went away) need no action.
 	mux.Handle(path, promhttp.InstrumentMetricHandler(
 		prometheus.DefaultRegisterer,
 		promhttp.HandlerFor(prometheus.DefaultGatherer, promhttp.HandlerOpts{
-			ErrorLog: slog.NewLogLogger(l.Handler(), slog.LevelError),
+			ErrorLog: slog.NewLogLogger(l.Handler(), slog.LevelWarn),
 		}),
 	))
 

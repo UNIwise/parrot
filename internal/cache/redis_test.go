@@ -16,7 +16,7 @@ func TestRedisLoggerWritesThroughSlog(t *testing.T) {
 
 	(&RedisLogger{Logger: logger}).Printf(context.Background(), "redis: connection pool timeout after %d tries", 3)
 
-	rec.Assert(t, "redis: connection pool timeout after 3 tries", "component", "redis")
+	rec.Assert(t, "redis: connection pool timeout after 3 tries", "component", "redis", "level", "WARN")
 }
 
 // go-redis passes the command's context, so a line written while handling a

@@ -121,8 +121,10 @@ by caching exports from poeditor`,
 		ctx, cancel := context.WithTimeout(context.Background(), viper.GetDuration(confServerGrace))
 		defer cancel()
 
+		// The process ends either way; a shutdown that ran out of grace period
+		// needs no one to act.
 		if err := server.Shutdown(ctx); err != nil {
-			fatal(logger, "Failed to shut down the server", err)
+			logger.Warn("Failed to shut down the server", slog.Any("error", err))
 		}
 	},
 }

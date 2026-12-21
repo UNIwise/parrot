@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -16,6 +17,8 @@ import (
 )
 
 const ttl = time.Hour
+
+var errPOEditor = errors.New("poeditor is down")
 
 // fakeCache holds at most one item. A nil item is a cache miss.
 type fakeCache struct {
@@ -176,4 +179,29 @@ func TestDownloadSendsNoTraceID(t *testing.T) {
 	if len(got) != 1 || got[0] != "" {
 		t.Fatalf("download requests' %s headers = %q, want one empty", traceid.HeaderName, got)
 	}
+}
+
+// A failed pre-fetch is handled: the cached translation was already served and
+// the next request tries again. So it is a warning, with the error.
+func TestFailedPrefetchIsAWarning(t *testing.T) {
+	t.Parallel()
+
+	c := &fakeCache{item: &cache.CacheItem{CreatedAt: time.Now().Add(-ttl + time.Minute), Checksum: "old", Data: []byte("{}")}}
+	svc := NewService(&fakePOEditor{err: errPOEditor}, c, 30*time.Minute)
+
+	ctx, rec := requestContext(t, "t-1")
+
+	trans, err := svc.GetTranslation(ctx, 42, "en", "json")
+	if err != nil {
+		t.Fatalf("GetTranslation: %v", err)
+	}
+
+	if trans.Checksum != "old" {
+		t.Fatalf("served %q, want the cached translation", trans.Checksum)
+	}
+
+	waitFor(t, func() bool { return len(rec.Find("Failed to pre-fetch language")) == 1 })
+
+	rec.Assert(t, "Failed to pre-fetch language",
+		"level", "WARN", "error", errPOEditor.Error(), logging.TraceIDKey, "t-1", "project", 42, "language", "en", "format", "json")
 }

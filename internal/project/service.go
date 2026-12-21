@@ -70,8 +70,11 @@ func (s *ServiceImpl) GetTranslation(ctx context.Context, projectID int, languag
 
 				_, _, err := s.fetchAndCacheTranslation(ctx, projectID, languageCode, format)
 				if err != nil {
-					l.Error("Failed to pre-fetch language",
-						slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID))
+					// Handled: the cached translation was served and the next
+					// request tries again.
+					l.Warn("Failed to pre-fetch language",
+						slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID),
+						slog.Any("error", err))
 				}
 			}()
 		}

@@ -31,12 +31,14 @@ type RedisCacheItem struct {
 }
 
 // RedisLogger sends go-redis's own log output to slog with component=redis.
+// go-redis logs what it handled itself (a bad connection discarded, a pool
+// retry, a sentinel switch), so the lines are warnings.
 type RedisLogger struct {
 	Logger *slog.Logger
 }
 
 func (r *RedisLogger) Printf(ctx context.Context, format string, v ...any) {
-	r.Logger.InfoContext(ctx, fmt.Sprintf(format, v...), slog.String("component", "redis"))
+	r.Logger.WarnContext(ctx, fmt.Sprintf(format, v...), slog.String("component", "redis"))
 }
 
 func NewRedisCache(c *redis.Client, ttl time.Duration) *RedisCache {

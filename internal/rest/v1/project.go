@@ -24,7 +24,8 @@ func (h *Handlers) getProjectLanguage(ctx echo.Context) error {
 
 	req := new(getProjectLanguageRequest)
 	if err := ctx.Bind(req); err != nil {
-		l.Error("Error binding request", slog.Any("error", err))
+		// Bad input is an expected outcome, not an error.
+		l.Info("Error binding request", slog.Any("error", err))
 
 		return echo.ErrBadRequest
 	}
@@ -36,7 +37,7 @@ func (h *Handlers) getProjectLanguage(ctx echo.Context) error {
 	)
 
 	if err := ctx.Validate(req); err != nil {
-		l.Error("Error validating request", slog.Any("error", err))
+		l.Info("Error validating request", slog.Any("error", err))
 
 		return echo.ErrBadRequest
 	}
@@ -46,6 +47,8 @@ func (h *Handlers) getProjectLanguage(ctx echo.Context) error {
 		format = req.Format
 	}
 
+	// Validation only lets formats through that ContentMetaMap knows, so this
+	// is reached only when the two lists drift apart: a bug, hence Error.
 	contentMeta, err := poedit.GetContentMeta(format)
 	if err != nil {
 		l.Error("No content meta found for format", slog.String("format", format), slog.Any("error", err))
