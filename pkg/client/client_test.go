@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,5 +61,27 @@ func TestGetTranslationWithoutTraceIDSendsNone(t *testing.T) {
 
 	if h := <-got; h != "" {
 		t.Fatalf("parrot got %s %q, want none", traceid.HeaderName, h)
+	}
+}
+
+// A response parrot cannot parse is not copied into the error: callers log it.
+func TestUnparsableResponseIsNotInTheError(t *testing.T) {
+	t.Parallel()
+
+	const marker = "raw-body-marker"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"term":"` + marker))
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := NewCachedClient(srv.URL, 42, time.Minute).GetTranslation(context.Background(), "en")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+
+	if strings.Contains(err.Error(), marker) {
+		t.Fatalf("the response body is in the error: %v", err)
 	}
 }

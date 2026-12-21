@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	gosundheit "github.com/AppsFlyer/go-sundheit"
@@ -120,7 +121,14 @@ func (s *ServiceImpl) fetchAndCacheTranslation(ctx context.Context, projectID in
 	// TODO: Make use of injected http client, to support timeouts
 	d, err := http.Get(resp.Result.URL)
 	if err != nil {
-		return nil, "", err
+		// The export URL is a temporary download link: keep it out of the error,
+		// which the handler logs.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+
+		return nil, "", errors.Wrap(err, "Failed to download the translation export")
 	}
 	defer d.Body.Close()
 

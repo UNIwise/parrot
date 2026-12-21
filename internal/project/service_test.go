@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -204,4 +205,28 @@ func TestFailedPrefetchIsAWarning(t *testing.T) {
 
 	rec.Assert(t, "Failed to pre-fetch language",
 		"level", "WARN", "error", errPOEditor.Error(), logging.TraceIDKey, "t-1", "project", 42, "language", "en", "format", "json")
+}
+
+// The export URL is a temporary download link: a failed download does not put
+// it in the error, which the handler logs.
+func TestDownloadErrorHidesTheExportURL(t *testing.T) {
+	t.Parallel()
+
+	_, url := newDownloadStub(t)
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	exportURL := closed.URL + url[strings.Index(url, "/export/"):]
+	svc := NewService(&fakePOEditor{url: exportURL}, &fakeCache{}, 30*time.Minute)
+
+	ctx, _ := requestContext(t, "t-1")
+
+	_, err := svc.GetTranslation(ctx, 42, "en", "json")
+	if err == nil {
+		t.Fatal("want an error from a closed server")
+	}
+
+	if strings.Contains(err.Error(), "signed-token-123") || strings.Contains(err.Error(), "/export/") {
+		t.Fatalf("the export URL is in the error: %v", err)
+	}
 }

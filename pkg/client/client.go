@@ -123,7 +123,8 @@ func (c *CachedClientImpl) GetTranslation(ctx context.Context, language string) 
 		// Handle 200 OK by storing the response in the cache
 		data, ok := resp.Result().(*response)
 		if !ok || data == nil {
-			return nil, errors.Errorf("Failed to parse response: '%s'", resp.Body())
+			// The body is not copied into the error: callers log it.
+			return nil, errors.New("Failed to parse response")
 		}
 
 		result := mapResponse(*data)

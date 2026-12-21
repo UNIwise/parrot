@@ -24,8 +24,17 @@ func (h *Handlers) getProjectLanguage(ctx echo.Context) error {
 
 	req := new(getProjectLanguageRequest)
 	if err := ctx.Bind(req); err != nil {
-		// Bad input is an expected outcome, not an error.
-		l.Info("Error binding request", slog.Any("error", err))
+		// Bad input is an expected outcome, not an error. The bind error quotes
+		// the raw input, so its text is not logged.
+		l.Info("Error binding request")
+
+		return echo.ErrBadRequest
+	}
+
+	if err := ctx.Validate(req); err != nil {
+		// The validation error names the failing fields, not their values.
+		// The raw values are untrusted input and are only logged once valid.
+		l.Info("Error validating request", slog.Any("error", err))
 
 		return echo.ErrBadRequest
 	}
@@ -35,12 +44,6 @@ func (h *Handlers) getProjectLanguage(ctx echo.Context) error {
 		slog.String("language", req.Language),
 		slog.String("format", req.Format),
 	)
-
-	if err := ctx.Validate(req); err != nil {
-		l.Info("Error validating request", slog.Any("error", err))
-
-		return echo.ErrBadRequest
-	}
 
 	format := "key_value_json"
 	if req.Format != "" {
