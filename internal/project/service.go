@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -121,14 +122,7 @@ func (s *ServiceImpl) fetchAndCacheTranslation(ctx context.Context, projectID in
 	// TODO: Make use of injected http client, to support timeouts
 	d, err := http.Get(resp.Result.URL)
 	if err != nil {
-		// The export URL is a temporary download link: keep it out of the error,
-		// which the handler logs.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-
-		return nil, "", errors.Wrap(err, "Failed to download the translation export")
+		return nil, "", downloadError(err)
 	}
 	defer d.Body.Close()
 
@@ -147,6 +141,28 @@ func (s *ServiceImpl) fetchAndCacheTranslation(ctx context.Context, projectID in
 	}
 
 	return data, checksum, nil
+}
+
+// downloadError describes a failed export download without the export URL, a
+// temporary download link, or anything derived from it such as a redirect
+// target: the handler logs the error. Only network errors, which name the
+// host and port but no path, keep their text.
+func downloadError(err error) error {
+	const msg = "Failed to download the translation export"
+
+	var (
+		opErr  *net.OpError
+		urlErr *url.Error
+	)
+
+	switch {
+	case errors.As(err, &opErr):
+		return errors.Wrap(opErr, msg)
+	case errors.As(err, &urlErr) && urlErr.Timeout():
+		return errors.New(msg + ": timeout")
+	default:
+		return errors.New(msg)
+	}
 }
 
 func (s *ServiceImpl) RegisterChecks(h gosundheit.Health) error {

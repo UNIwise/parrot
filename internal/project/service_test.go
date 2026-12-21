@@ -209,25 +209,40 @@ func TestFailedPrefetchIsAWarning(t *testing.T) {
 }
 
 // The export URL is a temporary download link: a failed download does not put
-// it in the error, which the handler logs.
+// it, or a redirect target, in the error, which the handler logs.
 func TestDownloadErrorHidesTheExportURL(t *testing.T) {
 	t.Parallel()
 
-	_, url := newDownloadStub(t)
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
 
-	exportURL := closed.URL + url[strings.Index(url, "/export/"):]
-	svc := NewService(&fakePOEditor{url: exportURL}, &fakeCache{}, 30*time.Minute)
+	badRedirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "/export/redirect-token-456%zz")
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(badRedirect.Close)
 
-	ctx, _ := requestContext(t)
+	for name, base := range map[string]string{
+		"connection refused": closed.URL,
+		"malformed redirect": badRedirect.URL,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := svc.GetTranslation(ctx, 42, "en", "json")
-	if err == nil {
-		t.Fatal("want an error from a closed server")
-	}
+			svc := NewService(&fakePOEditor{url: base + "/export/signed-token-123"}, &fakeCache{}, 30*time.Minute)
 
-	if strings.Contains(err.Error(), "signed-token-123") || strings.Contains(err.Error(), "/export/") {
-		t.Fatalf("the export URL is in the error: %v", err)
+			ctx, _ := requestContext(t)
+
+			_, err := svc.GetTranslation(ctx, 42, "en", "json")
+			if err == nil {
+				t.Fatal("want a download error")
+			}
+
+			for _, secret := range []string{"signed-token-123", "redirect-token-456", "/export/"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("the error contains %q: %v", secret, err)
+				}
+			}
+		})
 	}
 }
