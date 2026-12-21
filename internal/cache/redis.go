@@ -5,13 +5,13 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	redisCache "github.com/go-redis/cache/v8"
 	"github.com/go-redis/redis/v8"
 	"github.com/pkg/errors"
-	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -30,12 +30,13 @@ type RedisCacheItem struct {
 	Data      []byte
 }
 
+// RedisLogger sends go-redis's own log output to slog with component=redis.
 type RedisLogger struct {
-	*logrus.Entry
+	Logger *slog.Logger
 }
 
 func (r *RedisLogger) Printf(ctx context.Context, format string, v ...any) {
-	r.WithContext(ctx).Printf(format, v...)
+	r.Logger.InfoContext(ctx, fmt.Sprintf(format, v...), slog.String("component", "redis"))
 }
 
 func NewRedisCache(c *redis.Client, ttl time.Duration) *RedisCache {

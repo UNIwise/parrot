@@ -3,14 +3,14 @@ package rest
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	gosundheit "github.com/AppsFlyer/go-sundheit"
 	healthhttp "github.com/AppsFlyer/go-sundheit/http"
-	"github.com/pkg/errors"
-
+	"github.com/UNIwise/go-logging/echomw"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
-	"github.com/sirupsen/logrus"
+	"github.com/pkg/errors"
 	"github.com/uniwise/parrot/internal/project"
 	v1 "github.com/uniwise/parrot/internal/rest/v1"
 )
@@ -23,8 +23,9 @@ type Server struct {
 	Echo *echo.Echo
 }
 
-func NewServer(l *logrus.Entry, projectService project.Service, enablePrometheus bool) (*Server, error) {
+func NewServer(l *slog.Logger, projectService project.Service, enablePrometheus bool) (*Server, error) {
 	e := echo.New()
+	echomw.RouteEchoLogs(e, l)
 
 	e.HideBanner = true
 	e.HidePort = true
@@ -36,7 +37,9 @@ func NewServer(l *logrus.Entry, projectService project.Service, enablePrometheus
 		Level: gzipCompressionLevel,
 	}))
 
-	v1.Register(e, l, projectService, enablePrometheus)
+	if err := v1.Register(e, l, projectService, enablePrometheus); err != nil {
+		return nil, err
+	}
 
 	h := gosundheit.New()
 

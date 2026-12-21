@@ -3,13 +3,13 @@ package project
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
 	gosundheit "github.com/AppsFlyer/go-sundheit"
 	"github.com/AppsFlyer/go-sundheit/checks"
 	"github.com/pkg/errors"
-	"github.com/sirupsen/logrus"
 	"github.com/uniwise/parrot/internal/cache"
 	"github.com/uniwise/parrot/pkg/poedit"
 	"golang.org/x/sync/semaphore"
@@ -29,16 +29,16 @@ type Service interface {
 }
 
 type ServiceImpl struct {
-	Logger            *logrus.Entry
+	Logger            *slog.Logger
 	Client            poedit.Client
 	Cache             cache.Cache
 	RenewalThreshold  time.Duration
 	PreFetchSemaphore *semaphore.Weighted
 }
 
-func NewService(cli poedit.Client, cache cache.Cache, renewalThreshold time.Duration, entry *logrus.Entry) *ServiceImpl {
+func NewService(cli poedit.Client, cache cache.Cache, renewalThreshold time.Duration, logger *slog.Logger) *ServiceImpl {
 	return &ServiceImpl{
-		Logger:            entry,
+		Logger:            logger,
 		Client:            cli,
 		Cache:             cache,
 		RenewalThreshold:  renewalThreshold,
@@ -63,11 +63,13 @@ func (s *ServiceImpl) GetTranslation(ctx context.Context, projectID int, languag
 
 				defer s.PreFetchSemaphore.Release(1)
 
-				s.Logger.Debugf("Pre-fetching language %s format %s for project %d", languageCode, format, projectID)
+				s.Logger.Debug("Pre-fetching language",
+					slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID))
 
 				_, _, err := s.fetchAndCacheTranslation(ctx, projectID, languageCode, format)
 				if err != nil {
-					s.Logger.Errorf("Failed to pre-fetch language %s format %s for project %d", languageCode, format, projectID)
+					s.Logger.Error("Failed to pre-fetch language",
+						slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID))
 				}
 			}()
 		}
