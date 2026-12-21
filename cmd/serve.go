@@ -17,15 +17,16 @@ package cmd
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"path"
 	"time"
 
+	"github.com/UNIwise/go-logging/logging"
 	"github.com/go-redis/redis/v8"
 	"github.com/pkg/errors"
-	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/uniwise/parrot/internal/cache"
@@ -39,8 +40,7 @@ const (
 	confServerPort  = "server.port"
 	confServerGrace = "server.gracePeriod"
 
-	confLogLevel  = "log.level"
-	confLogFormat = "log.format"
+	confLogLevel = "log.level"
 
 	confCacheType                  = "cache.type"
 	confCacheTTL                   = "cache.ttl"
@@ -71,37 +71,46 @@ var serveCmd = &cobra.Command{
 This will take care of serving your translations,
 by caching exports from poeditor`,
 	Run: func(cmd *cobra.Command, args []string) {
-		logger := instantiateLogger()
+		// LOG_LEVEL, or log.level in the config file. Output is always JSON.
+		logger := logging.New(logging.Config{Level: viper.GetString(confLogLevel)})
+		slog.SetDefault(logger)
 
-		cacheInstance, err := instantiateCache(logger.WithField("subsystem", "cache"))
+		cacheInstance, err := instantiateCache(logger.With(slog.String("subsystem", "cache")))
 		if err != nil {
-			logger.Fatal(err)
+			fatal(logger, "Failed to set up the cache", err)
 		}
 
 		cli := poedit.NewClient(viper.GetString(confAPIToken), http.DefaultClient)
 
-		svc := project.NewService(cli, cacheInstance, viper.GetDuration(confCacheRenewalThreshold), logrus.NewEntry(logger))
+		svc := project.NewService(cli, cacheInstance, viper.GetDuration(confCacheRenewalThreshold))
 
-		server, err := rest.NewServer(logrus.NewEntry(logger), svc, viper.GetBool(confPrometheusEnabled))
+		server, err := rest.NewServer(logger, svc, viper.GetBool(confPrometheusEnabled))
 		if err != nil {
-			logger.Fatal(err)
+			fatal(logger, "Failed to set up the REST server", err)
 		}
 
 		port := viper.GetInt(confServerPort)
 
-		logger.Infof("Server listening at :%d", port)
+		logger.Info("Server listening", slog.Int("port", port))
 
 		go func() {
 			if err := server.Start(port); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				logger.Fatal("shutting down server")
+				fatal(logger, "shutting down server", err)
 			}
 		}()
 
 		if viper.GetBool(confPrometheusEnabled) {
-			logger.Infof("Prometheus metrics exposed at :%d%s", viper.GetInt(confPrometheusPort), viper.GetString(confPrometheusPath))
+			logger.Info("Prometheus metrics exposed",
+				slog.Int("port", viper.GetInt(confPrometheusPort)),
+				slog.String("path", viper.GetString(confPrometheusPath)),
+			)
 
 			go func() {
-				logger.Fatal(metrics.Start(viper.GetString(confPrometheusPath), viper.GetInt(confPrometheusPort)))
+				fatal(
+					logger,
+					"Prometheus metrics server failed",
+					metrics.Start(viper.GetString(confPrometheusPath), viper.GetInt(confPrometheusPort), logger),
+				)
 			}()
 		}
 
@@ -112,8 +121,10 @@ by caching exports from poeditor`,
 		ctx, cancel := context.WithTimeout(context.Background(), viper.GetDuration(confServerGrace))
 		defer cancel()
 
+		// The process ends either way; a shutdown that ran out of grace period
+		// needs no one to act.
 		if err := server.Shutdown(ctx); err != nil {
-			logger.Fatal(err)
+			logger.Warn("Failed to shut down the server", slog.Any("error", err))
 		}
 	},
 }
@@ -129,7 +140,6 @@ func init() {
 	viper.SetDefault(confServerGrace, time.Second*10)
 
 	viper.SetDefault(confLogLevel, "info")
-	viper.SetDefault(confLogFormat, "json")
 
 	viper.SetDefault(confCacheType, "filesystem")
 	viper.SetDefault(confCacheTTL, time.Hour)
@@ -146,38 +156,20 @@ func init() {
 	rootCmd.AddCommand(serveCmd)
 }
 
-func instantiateLogger() *logrus.Logger {
-	logger := logrus.New()
-
-	lvl, err := logrus.ParseLevel(viper.GetString(confLogLevel))
-	if err != nil {
-		logger.WithError(err).Warnf("Could not parse log level '%s' defaulting to INFO", viper.GetString(confLogLevel))
-
-		lvl = logrus.InfoLevel
-	}
-
-	logger.SetLevel(lvl)
-
-	switch viper.GetString(confLogFormat) {
-	case "json":
-		logger.SetFormatter(&logrus.JSONFormatter{})
-	case "text":
-		logger.SetFormatter(&logrus.TextFormatter{})
-	default:
-		logger.Warnf("Did not understand log format '%s'. Defaulting to json format", viper.GetString(confLogFormat))
-		logger.SetFormatter(&logrus.JSONFormatter{})
-	}
-
-	return logger
+// fatal logs err and ends the process. Only for start-up and for a server
+// that stops serving: request handling never exits.
+func fatal(l *slog.Logger, msg string, err error) {
+	l.Error(msg, slog.Any("error", err))
+	os.Exit(1)
 }
 
-func instantiateCache(l *logrus.Entry) (cache.Cache, error) {
+func instantiateCache(l *slog.Logger) (cache.Cache, error) {
 	cType := viper.GetString(confCacheType)
 	switch cType {
 	case "filesystem":
 		return instantiateFilesystemCache()
 	case "redis":
-		redis.SetLogger(&cache.RedisLogger{Entry: l})
+		redis.SetLogger(&cache.RedisLogger{Logger: l})
 
 		return instantiateRedisCache()
 	default:

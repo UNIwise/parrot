@@ -5,47 +5,56 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
+	"github.com/UNIwise/go-logging/logging"
 	"github.com/labstack/echo/v4"
-	"github.com/sirupsen/logrus"
 	"github.com/uniwise/parrot/pkg/poedit"
 )
 
 type getProjectLanguageRequest struct {
-	Project  int    `param:"project"  validate:"required"`
-	Language string `param:"language" validate:"required,languageCode"`
-	Format   string `                 validate:"omitempty,oneof=po pot mo xls xlsx csv ini resw resx android_strings apple_strings xliff properties key_value_json json yml xlf xmb xtb arb rise_360_xliff" query:"format"` //nolint:lll
+	Project  int    `param:"project"                 validate:"required"`
+	Language string `param:"language"                validate:"required,languageCode"`
+	Format   string `                 query:"format" validate:"omitempty,oneof=po pot mo xls xlsx csv ini resw resx android_strings apple_strings xliff properties key_value_json json yml xlf xmb xtb arb rise_360_xliff"` //nolint:lll
 }
 
-func (h *Handlers) getProjectLanguage(ctx echo.Context, l *logrus.Entry) error {
+func (h *Handlers) getProjectLanguage(ctx echo.Context) error {
+	l := logging.From(ctx.Request().Context())
+
 	req := new(getProjectLanguageRequest)
 	if err := ctx.Bind(req); err != nil {
-		l.WithError(err).Error("Error binding request")
+		// Bad input is an expected outcome, not an error. The bind error quotes
+		// the raw input, so its text is not logged.
+		l.Info("Error binding request")
 
 		return echo.ErrBadRequest
 	}
-
-	l = l.WithFields(logrus.Fields{
-		"project":  req.Project,
-		"language": req.Language,
-		"format":   req.Format,
-	})
 
 	if err := ctx.Validate(req); err != nil {
-		l.WithError(err).Error("Error validating request")
+		// The validation error names the failing fields, not their values.
+		// The raw values are untrusted input and are only logged once valid.
+		l.Info("Error validating request", slog.Any("error", err))
 
 		return echo.ErrBadRequest
 	}
+
+	l = l.With(
+		slog.Int("project", req.Project),
+		slog.String("language", req.Language),
+		slog.String("format", req.Format),
+	)
 
 	format := "key_value_json"
 	if req.Format != "" {
 		format = req.Format
 	}
 
+	// Validation only lets formats through that ContentMetaMap knows, so this
+	// is reached only when the two lists drift apart: a bug, hence Error.
 	contentMeta, err := poedit.GetContentMeta(format)
 	if err != nil {
-		l.WithError(err).Errorf("No content meta found for format %s", format)
+		l.Error("No content meta found for format", slog.String("format", format), slog.Any("error", err))
 
 		return echo.ErrBadRequest
 	}
@@ -67,7 +76,7 @@ func (h *Handlers) getProjectLanguage(ctx echo.Context, l *logrus.Entry) error {
 		case *poedit.LanguageNotFoundError:
 			return echo.ErrNotFound
 		default:
-			l.WithError(err).Error("Error retrieving translation")
+			l.Error("Error retrieving translation", slog.Any("error", err))
 
 			return echo.ErrInternalServerError
 		}

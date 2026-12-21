@@ -3,13 +3,16 @@ package project
 import (
 	"context"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	gosundheit "github.com/AppsFlyer/go-sundheit"
 	"github.com/AppsFlyer/go-sundheit/checks"
+	"github.com/UNIwise/go-logging/logging"
 	"github.com/pkg/errors"
-	"github.com/sirupsen/logrus"
 	"github.com/uniwise/parrot/internal/cache"
 	"github.com/uniwise/parrot/pkg/poedit"
 	"golang.org/x/sync/semaphore"
@@ -29,16 +32,14 @@ type Service interface {
 }
 
 type ServiceImpl struct {
-	Logger            *logrus.Entry
 	Client            poedit.Client
 	Cache             cache.Cache
 	RenewalThreshold  time.Duration
 	PreFetchSemaphore *semaphore.Weighted
 }
 
-func NewService(cli poedit.Client, cache cache.Cache, renewalThreshold time.Duration, entry *logrus.Entry) *ServiceImpl {
+func NewService(cli poedit.Client, cache cache.Cache, renewalThreshold time.Duration) *ServiceImpl {
 	return &ServiceImpl{
-		Logger:            entry,
 		Client:            cli,
 		Cache:             cache,
 		RenewalThreshold:  renewalThreshold,
@@ -56,6 +57,9 @@ func (s *ServiceImpl) GetTranslation(ctx context.Context, projectID int, languag
 		expiresAt := item.CreatedAt.Add(s.Cache.GetTTL())
 
 		if time.Until(expiresAt) < s.RenewalThreshold {
+			// The pre-fetch outlives the request, but its lines still belong to it.
+			l := logging.From(ctx)
+
 			go func() {
 				if !s.PreFetchSemaphore.TryAcquire(1) {
 					return
@@ -63,11 +67,16 @@ func (s *ServiceImpl) GetTranslation(ctx context.Context, projectID int, languag
 
 				defer s.PreFetchSemaphore.Release(1)
 
-				s.Logger.Debugf("Pre-fetching language %s format %s for project %d", languageCode, format, projectID)
+				l.Debug("Pre-fetching language",
+					slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID))
 
 				_, _, err := s.fetchAndCacheTranslation(ctx, projectID, languageCode, format)
 				if err != nil {
-					s.Logger.Errorf("Failed to pre-fetch language %s format %s for project %d", languageCode, format, projectID)
+					// Handled: the cached translation was served and the next
+					// request tries again.
+					l.Warn("Failed to pre-fetch language",
+						slog.String("language", languageCode), slog.String("format", format), slog.Int("project", projectID),
+						slog.Any("error", err))
 				}
 			}()
 		}
@@ -113,7 +122,7 @@ func (s *ServiceImpl) fetchAndCacheTranslation(ctx context.Context, projectID in
 	// TODO: Make use of injected http client, to support timeouts
 	d, err := http.Get(resp.Result.URL)
 	if err != nil {
-		return nil, "", err
+		return nil, "", downloadError(err)
 	}
 	defer d.Body.Close()
 
@@ -132,6 +141,28 @@ func (s *ServiceImpl) fetchAndCacheTranslation(ctx context.Context, projectID in
 	}
 
 	return data, checksum, nil
+}
+
+// downloadError describes a failed export download without the export URL, a
+// temporary download link, or anything derived from it such as a redirect
+// target: the handler logs the error. Only network errors, which name the
+// host and port but no path, keep their text.
+func downloadError(err error) error {
+	const msg = "Failed to download the translation export"
+
+	var (
+		opErr  *net.OpError
+		urlErr *url.Error
+	)
+
+	switch {
+	case errors.As(err, &opErr):
+		return errors.Wrap(opErr, msg)
+	case errors.As(err, &urlErr) && urlErr.Timeout():
+		return errors.New(msg + ": timeout")
+	default:
+		return errors.New(msg)
+	}
 }
 
 func (s *ServiceImpl) RegisterChecks(h gosundheit.Health) error {

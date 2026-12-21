@@ -40,8 +40,7 @@ The server can be configured with a yaml configuration file specified with the `
 | ------------------------------ | ---------------------------------------------------------------------------- | -------- | ---------------------------- |
 | server.port                    | port for the main http server                                                | int      | `80`                         |
 | server.gracePeriod             | grace period for the http server to shutdown                                 | duration | `10s`                        |
-| log.level                      | log level                                                                    | string   | `info`                       |
-| log.format                     | format of the log. Can be "text" or "json"                                   | string   | `json`                       |
+| log.level                      | log level: `debug`, `info`, `warn` or `error`. Logs are always JSON on stdout | string   | `info`                       |
 | cache.type                     | type of cache to use for translations                                        | string   | `filesystem`                 |
 | cache.ttl                      | time to live for cache items                                                 | duration | `1h`                         |
 | cache.renewalThreshold         | threshold at which the server will preemptively fetch a new translation      | duration | `30m`                        |

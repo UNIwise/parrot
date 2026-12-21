@@ -8,6 +8,7 @@ linters:
     - bidichk
     - bodyclose
     - copyloopvar
+    - depguard
     - dogsled
     - dupword
     - embeddedstructfieldcheck
@@ -60,6 +61,14 @@ linters:
           - errcheck
         source: "^\\s*defer\\s+"
   settings:
+    depguard:
+      rules:
+        logging:
+          deny:
+            - pkg: github.com/sirupsen/logrus
+              desc: use log/slog with github.com/UNIwise/go-logging/logging
+            - pkg: go.uber.org/zap
+              desc: use log/slog with github.com/UNIwise/go-logging/logging
     errcheck:
       check-type-assertions: true
       check-blank: true
@@ -84,6 +93,8 @@ formatters:
       extra-rules: true
     golines:
       max-len: 150
+      # tagalign (strict) owns struct tag layout; golines' own tag alignment fights it.
+      reformat-tags: false
 
 issues:
   fix: true
